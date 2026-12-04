@@ -412,9 +412,15 @@ fn setup_verify_hostname(ssl: &mut SslRef, domain: &str) -> Result<(), ErrorStac
     use crate::x509::verify::X509CheckFlags;
 
     let param = ssl.param_mut();
+    #[cfg(not(feature = "underscore-wildcards"))]
     param.set_hostflags(X509CheckFlags::NO_PARTIAL_WILDCARDS);
+    // Chrome accepts `_` in the label that a full-label wildcard covers.
+    #[cfg(feature = "underscore-wildcards")]
+    param
+        .set_hostflags(X509CheckFlags::NO_PARTIAL_WILDCARDS | X509CheckFlags::UNDERSCORE_WILDCARDS);
     match domain.parse() {
         Ok(ip) => param.set_ip(ip),
-        Err(_) => param.set_host(domain),
+        // A SAN has no trailing dot, so Chrome removes one dot from the name it checks.
+        Err(_) => param.set_host(domain.strip_suffix('.').unwrap_or(domain)),
     }
 }

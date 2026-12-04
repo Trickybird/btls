@@ -798,6 +798,66 @@ fn connector_invalid_hostname() {
 }
 
 #[test]
+fn connector_valid_hostname_with_one_trailing_dot() {
+    let server = Server::builder().build();
+
+    let mut connector = SslConnector::builder(SslMethod::tls()).unwrap();
+    connector.set_ca_file("test/root-ca.pem").unwrap();
+
+    let s = server.connect_tcp();
+    let mut s = connector.build().connect("foobar.com.", s).unwrap();
+    s.read_exact(&mut [0]).unwrap();
+}
+
+#[test]
+fn connector_invalid_hostname_with_two_trailing_dots() {
+    let mut server = Server::builder();
+    server.should_error();
+    let server = server.build();
+
+    let mut connector = SslConnector::builder(SslMethod::tls()).unwrap();
+    connector.set_ca_file("test/root-ca.pem").unwrap();
+
+    let s = server.connect_tcp();
+    connector.build().connect("foobar.com..", s).unwrap_err();
+}
+
+#[test]
+fn connector_refuses_a_root_only_hostname() {
+    let connector = SslConnector::builder(SslMethod::tls()).unwrap().build();
+    assert!(connector.configure().unwrap().into_ssl(".").is_err());
+}
+
+fn connect_to_wildcard(domain: &str, expect_ok: bool) {
+    let mut server = Server::builder();
+    server
+        .ctx()
+        .set_certificate_chain_file("test/cert-wildcard.pem")
+        .unwrap();
+    if !expect_ok {
+        server.should_error();
+    }
+    let server = server.build();
+
+    let mut connector = SslConnector::builder(SslMethod::tls()).unwrap();
+    connector.set_ca_file("test/root-ca.pem").unwrap();
+
+    let s = server.connect_tcp();
+    let result = connector.build().connect(domain, s);
+    assert_eq!(result.is_ok(), expect_ok, "{domain}");
+}
+
+#[test]
+fn connector_underscore_hostname_with_wildcard() {
+    let underscore = cfg!(feature = "underscore-wildcards");
+    connect_to_wildcard("yes.foobar.com", true);
+    connect_to_wildcard("now_allowed.foobar.com", underscore);
+    connect_to_wildcard("now_allowed.foobar.com.", underscore);
+    connect_to_wildcard("a.now_allowed.foobar.com", false);
+    connect_to_wildcard("now_allowed.other.com", false);
+}
+
+#[test]
 fn connector_invalid_no_hostname_verification() {
     let server = Server::builder().build();
 
